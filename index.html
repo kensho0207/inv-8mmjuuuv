@@ -128,6 +128,8 @@ fixer森本さん
       <label>宛名（御中の前）<input id="fName"></label>
       <label>請求日<input type="date" id="fDate"></label>
       <label>お支払期限<input type="date" id="fDue"></label>
+      <label>住所2（建物名など）<input id="fAddr2"></label>
+      <label>件名<input id="fSubject"></label>
       <label>PDFのファイル名<input id="fFile"></label>
     </div>
     <table class="edit">
@@ -165,6 +167,7 @@ const CLIENTS = [
   { id:"morimoto", label:"森本 真裕様（フィクサー）", zip:"〒700-0945", addr:"岡山市南区新保441番地17-102号", name:"森本　真裕様", keywords:["fixer","フィクサー","森本"] },
   { id:"bright", label:"株式会社 ブライトパス", zip:"〒710-0837", addr:"岡山県倉敷市沖新町40-5", name:"株式会社　ブライトパス", keywords:["ブライトパス","ブライト"] },
   { id:"satellite", label:"サテライト（宛先：ブライトパス）", zip:"〒710-0837", addr:"岡山県倉敷市沖新町40-5", name:"株式会社　ブライトパス", keywords:["サテライト"], defaultItem:"クローザー費×一人" },
+  { id:"craps", label:"株式会社 クラップス", zip:"〒700-0971", addr:"岡山県岡山市北区野田2丁目11-17", addr2:"クラップスガーデンスクエア", name:"株式会社　クラップス", keywords:["クラップス","craps"], defaultItem:"クローザー費", subject:"docomoショップ高屋店" },
 ];
 
 let invoices = [];
@@ -192,7 +195,7 @@ function newInvoice(client) {
   const c = client || CLIENTS[0];
   const today = new Date();
   const due = new Date(today.getFullYear(), today.getMonth() + 2, 0); // 翌月末
-  return { clientId:c.id, defaultItem:c.defaultItem || "項目", zip:c.zip, addr:c.addr, name:c.name, date:isoDate(today), due:isoDate(due), file:"", rows:[] };
+  return { clientId:c.id, defaultItem:c.defaultItem || "項目", zip:c.zip, addr:c.addr, addr2:c.addr2 || "", name:c.name, subject:c.subject || "", date:isoDate(today), due:isoDate(due), file:"", rows:[] };
 }
 
 // 貼り付けた文章を請求書の行に変換する
@@ -244,14 +247,14 @@ function renderPage(inv) {
   while (rows.length < n) rows.push("<tr><td></td><td></td><td></td><td></td><td></td><td></td></tr>");
   const sumTop = 98 + (n + 1) * 6 + 2;
   return `<div class="page">
-<div class="to">${esc(inv.zip)}<br>${esc(inv.addr)}</div>
+<div class="to">${esc(inv.zip)}<br>${esc(inv.addr)}${inv.addr2 ? "<br>" + esc(inv.addr2) : ""}</div>
 <div class="name">${esc(inv.name)} <small>御中</small></div>
 <div class="title">御 請 求 書</div>
 <div class="date">請求日 <span>${jpDate(inv.date)}</span></div>
 <div class="from"><b>株式会社月夜</b><br>〒703-8271<br>岡山県岡山市中区円山118-6<br>サンライズビル1F西<br>TEL：090-2404-8023<br>登録番号　T4260001038605</div>
 <img class="seal" src="${SEAL}" alt="">
 <div class="msg2">下記の通り、御請求申し上げます。</div>
-<div class="subject">件名：</div>
+<div class="subject">件名：<span style="font-weight:normal">${esc(inv.subject || "")}</span></div>
 <div class="total"><b>合計金額</b><span>${yen(total)}</span></div>
 <table>
 <colgroup><col style="width:87mm"><col style="width:17mm"><col style="width:8mm"><col style="width:26mm"><col style="width:26mm"><col style="width:59mm"></colgroup>
@@ -310,6 +313,7 @@ function renderForm() {
   $("fClient").value = inv.clientId;
   $("fZip").value = inv.zip; $("fAddr").value = inv.addr; $("fName").value = inv.name;
   $("fDate").value = inv.date; $("fDue").value = inv.due;
+  $("fAddr2").value = inv.addr2 || ""; $("fSubject").value = inv.subject || "";
   $("fFile").value = inv.file || defaultFile(inv);
 }
 
@@ -325,10 +329,10 @@ function renderAll() {
 $("fClient").innerHTML = CLIENTS.map(c => `<option value="${c.id}">${esc(c.label)}</option>`).join("");
 $("fClient").onchange = () => {
   const c = CLIENTS.find(c => c.id === $("fClient").value), inv = invoices[current];
-  Object.assign(inv, { clientId:c.id, zip:c.zip, addr:c.addr, name:c.name, file:"" });
+  Object.assign(inv, { clientId:c.id, defaultItem:c.defaultItem || "項目", zip:c.zip, addr:c.addr, addr2:c.addr2 || "", name:c.name, subject:c.subject || "", file:"" });
   renderAll();
 };
-for (const [id, key] of [["fZip","zip"],["fAddr","addr"],["fName","name"],["fDate","date"],["fDue","due"],["fFile","file"]]) {
+for (const [id, key] of [["fZip","zip"],["fAddr","addr"],["fAddr2","addr2"],["fSubject","subject"],["fName","name"],["fDate","date"],["fDue","due"],["fFile","file"]]) {
   $(id).oninput = () => { invoices[current][key] = $(id).value; if (key === "name" && !invoices[current].file) $("fFile").value = defaultFile(invoices[current]); renderPreview(); };
 }
 
