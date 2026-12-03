@@ -34,6 +34,10 @@ table.edit input { width:100%; font:inherit; padding:5px 6px; border:1px solid v
 table.edit td.amt { text-align:right; white-space:nowrap; }
 .totals { text-align:right; margin-top:10px; line-height:1.8; }
 .totals b { font-size:16px; }
+details.card > summary { cursor:pointer; font-size:15px; }
+.client { display:flex; gap:8px; align-items:center; padding:8px 0; border-bottom:1px solid var(--line); }
+.client div { flex:1; min-width:0; font-size:13px; }
+.client small { color:var(--muted); display:block; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
 #pdfReady { display:none; margin-top:10px; padding:12px; border-radius:8px; background:#fdf2f2; text-align:center; }
 #pdfReady button { margin-top:6px; }
 @media (max-width: 640px) {
@@ -154,6 +158,31 @@ fixer森本さん
     <div class="preview-wrap" id="previewWrap"><div class="preview-scale" id="preview"></div></div>
   </div>
 
+  <details class="card" id="clientCard">
+    <summary><b>取引先の登録・変更</b>（名前と住所）</summary>
+    <p class="msg">ここで登録した取引先は、もう一人の代表のスマホやパソコンにも出ます。「見つける言葉」が貼り付けた文章に入っていると、その取引先が自動で選ばれます。</p>
+    <div id="pinBox" class="row" style="margin:10px 0">
+      <label style="flex:1">合言葉（給与帳と同じ）<input id="fPin" type="password" autocomplete="off"></label>
+      <button id="btnPin">つなぐ</button>
+    </div>
+    <div class="msg" id="syncMsg"></div>
+    <div id="clientList"></div>
+    <div class="grid" style="margin-top:12px" id="clientForm">
+      <label>表示名（アプリの中での呼び名）<input id="cLabel" placeholder="例）株式会社 クラップス"></label>
+      <label>宛名（御中の前）<input id="cName" placeholder="例）株式会社　クラップス"></label>
+      <label>〒<input id="cZip" placeholder="例）〒700-0971"></label>
+      <label>住所<input id="cAddr"></label>
+      <label>住所2（建物名など）<input id="cAddr2"></label>
+      <label>見つける言葉（、で区切る）<input id="cKeywords" placeholder="例）クラップス、craps"></label>
+      <label>項目名（書いていない時に使う）<input id="cItem" placeholder="例）クローザー費"></label>
+      <label>件名（いつも入れるもの）<input id="cSubject"></label>
+    </div>
+    <div class="row">
+      <button class="primary" id="btnClientSave">登録する</button>
+      <button id="btnClientCancel" style="display:none">やめる</button>
+    </div>
+  </details>
+
   <div id="printArea"></div>
 </div>
 <div id="renderArea"></div>
@@ -163,12 +192,19 @@ const SEAL = "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAZAAAAF1CAYAAADGNrz9
 const TAX_RATE = 0.1;
 
 // 宛先の一覧。keywords が貼り付けた文章に含まれていると、その宛先になります。
-const CLIENTS = [
+// 共有の保存先（給与帳と同じ Google Apps Script）。取引先の一覧はスプレッドシートの「請求先」シートに保存されます。
+const API_URL = "https://script.google.com/macros/s/AKfycbwf1bOA7G-u1RQWz4Sieq5oZY2aO9CwD8wBaQwF8jq2nBPa2_dXGzdsfOd1Alu-Enk/exec";
+const DEFAULT_CLIENTS = [
   { id:"morimoto", label:"森本 真裕様（フィクサー）", zip:"〒700-0945", addr:"岡山市南区新保441番地17-102号", name:"森本　真裕様", keywords:["fixer","フィクサー","森本"] },
   { id:"bright", label:"株式会社 ブライトパス", zip:"〒710-0837", addr:"岡山県倉敷市沖新町40-5", name:"株式会社　ブライトパス", keywords:["ブライトパス","ブライト"] },
   { id:"satellite", label:"サテライト（宛先：ブライトパス）", zip:"〒710-0837", addr:"岡山県倉敷市沖新町40-5", name:"株式会社　ブライトパス", keywords:["サテライト"], defaultItem:"クローザー費×一人" },
   { id:"craps", label:"株式会社 クラップス", zip:"〒700-0971", addr:"岡山県岡山市北区野田2丁目11-17", addr2:"クラップスガーデンスクエア", name:"株式会社　クラップス", keywords:["クラップス","craps"], defaultItem:"クローザー費", subject:"docomoショップ高屋店" },
 ];
+const store = {
+  get(k) { try { return localStorage.getItem(k); } catch (e) { return null; } },
+  set(k, v) { try { localStorage.setItem(k, v); } catch (e) {} },
+};
+let CLIENTS = (() => { try { return JSON.parse(store.get("clients")) || DEFAULT_CLIENTS; } catch (e) { return DEFAULT_CLIENTS; } })();
 
 let invoices = [];
 let current = 0;
@@ -326,9 +362,14 @@ function renderAll() {
   renderTabs(); renderForm(); renderRows(); renderTotals(); renderPreview();
 }
 
-$("fClient").innerHTML = CLIENTS.map(c => `<option value="${c.id}">${esc(c.label)}</option>`).join("");
+function renderClientOptions() {
+  $("fClient").innerHTML = CLIENTS.map(c => `<option value="${esc(c.id)}">${esc(c.label)}</option>`).join("")
+    + `<option value="">（登録していない宛先）</option>`;
+}
+renderClientOptions();
 $("fClient").onchange = () => {
   const c = CLIENTS.find(c => c.id === $("fClient").value), inv = invoices[current];
+  if (!c) { inv.clientId = ""; renderAll(); return; }
   Object.assign(inv, { clientId:c.id, defaultItem:c.defaultItem || "項目", zip:c.zip, addr:c.addr, addr2:c.addr2 || "", name:c.name, subject:c.subject || "", file:"" });
   renderAll();
 };
@@ -404,6 +445,108 @@ $("btnPrint").onclick = async () => {
   }
 };
 window.addEventListener("resize", () => invoices.length && renderPreview());
+
+// ---- 取引先の登録（スプレッドシートで共有） ----
+let editingId = null;
+
+async function api(action, args) {
+  const res = await fetch(API_URL, { method:"POST", body:JSON.stringify({ pin:store.get("pin") || "", action, args }) });
+  const j = await res.json();
+  if (!j.ok) throw new Error(j.error === "PIN" ? "合言葉がちがいます" : j.error);
+  return j.data;
+}
+
+function setClients(list) {
+  CLIENTS = list;
+  store.set("clients", JSON.stringify(list));
+  renderClientOptions();
+  renderClientList();
+  if (invoices.length) renderAll();
+}
+
+function renderClientList() {
+  $("pinBox").style.display = store.get("pin") ? "none" : "";
+  $("clientList").innerHTML = CLIENTS.map(c => `<div class="client"><div><b>${esc(c.label)}</b>
+    <small>${esc(c.zip)} ${esc(c.addr)} ${esc(c.addr2 || "")}</small><small>見つける言葉：${esc((c.keywords || []).join("、"))}</small></div>
+    <button class="small" data-edit="${esc(c.id)}">直す</button><button class="small" data-remove="${esc(c.id)}">消す</button></div>`).join("");
+  $("clientList").querySelectorAll("[data-edit]").forEach(b => b.onclick = () => editClient(b.dataset.edit));
+  $("clientList").querySelectorAll("[data-remove]").forEach(b => b.onclick = () => removeClient(b.dataset.remove));
+}
+
+const CLIENT_FIELDS = [["cLabel","label"],["cName","name"],["cZip","zip"],["cAddr","addr"],["cAddr2","addr2"],["cItem","defaultItem"],["cSubject","subject"]];
+
+function editClient(id) {
+  const c = CLIENTS.find(c => c.id === id);
+  editingId = id;
+  CLIENT_FIELDS.forEach(([f, k]) => $(f).value = c[k] || "");
+  $("cKeywords").value = (c.keywords || []).join("、");
+  $("btnClientSave").textContent = "変更を保存する";
+  $("btnClientCancel").style.display = "";
+  $("clientForm").scrollIntoView({ behavior:"smooth", block:"center" });
+}
+
+function resetClientForm() {
+  editingId = null;
+  CLIENT_FIELDS.forEach(([f]) => $(f).value = "");
+  $("cKeywords").value = "";
+  $("btnClientSave").textContent = "登録する";
+  $("btnClientCancel").style.display = "none";
+}
+
+async function saveClients(list, doneMsg) {
+  if (!store.get("pin")) { $("syncMsg").textContent = "先に合言葉を入れて「つなぐ」を押してください。"; return false; }
+  $("syncMsg").textContent = "保存しています…";
+  try {
+    setClients(await api("apiSaveClients", [list]));
+    $("syncMsg").textContent = doneMsg;
+    return true;
+  } catch (e) {
+    $("syncMsg").textContent = "保存できませんでした：" + e.message;
+    return false;
+  }
+}
+
+async function removeClient(id) {
+  const c = CLIENTS.find(c => c.id === id);
+  if (!confirm(`「${c.label}」を消しますか？（もう一人の方の画面からも消えます）`)) return;
+  await saveClients(CLIENTS.filter(x => x.id !== id), `「${c.label}」を消しました。`);
+}
+
+$("btnClientSave").onclick = async () => {
+  const c = { id: editingId || "c" + Date.now().toString(36) };
+  CLIENT_FIELDS.forEach(([f, k]) => c[k] = $(f).value.trim());
+  c.keywords = $("cKeywords").value.split(/[、,，\s]+/).filter(Boolean);
+  if (!c.label) c.label = c.name;
+  if (!c.name || !c.addr) { $("syncMsg").textContent = "宛名と住所は入れてください。"; return; }
+  if (!c.keywords.length) c.keywords = [c.label.replace(/株式会社|有限会社|様|\s|　/g, "")].filter(Boolean);
+  const list = editingId ? CLIENTS.map(x => x.id === editingId ? c : x) : [...CLIENTS, c];
+  if (await saveClients(list, `「${c.label}」を${editingId ? "変更" : "登録"}しました。`)) resetClientForm();
+};
+$("btnClientCancel").onclick = resetClientForm;
+
+async function syncClients() {
+  if (!store.get("pin")) { renderClientList(); return; }
+  try {
+    const list = await api("apiLoadClients", []);
+    if (list === null) await api("apiSaveClients", [CLIENTS]); // 初めての時は今の一覧を保存先に入れる
+    else setClients(list);
+    $("syncMsg").textContent = "";
+  } catch (e) {
+    $("syncMsg").textContent = "取引先の一覧を読み込めませんでした：" + e.message;
+    if (e.message === "合言葉がちがいます") { store.set("pin", ""); }
+  }
+  renderClientList();
+}
+
+$("btnPin").onclick = async () => {
+  store.set("pin", $("fPin").value.trim());
+  $("syncMsg").textContent = "つないでいます…";
+  await syncClients();
+  if (store.get("pin")) $("syncMsg").textContent = "つながりました。";
+};
+
+renderClientList();
+syncClients();
 </script>
 </body>
 </html>
